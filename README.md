@@ -16,6 +16,22 @@ Create private feeds with these keys in your own Adafruit IO account.
 
 Set brightness to zero for initial setup. Black also switches off the output in every mode. Solid and Breathe use the picker color. Candle and Fireplace have warm palettes. Aurora blends blue, turquoise, emerald and violet. At speed 10, Aurora cycles through its palette in 36 seconds. Breathe uses cycles per minute.
 
+## Physical controls
+
+| Button | Tap | Hold for 0.7 seconds |
+| --- | --- | --- |
+| D0 | Toggle zero and the previous nonzero brightness | Select Solid |
+| D1 | Next mode | Previous mode |
+| D2 | Raise brightness by 5 percentage points | Lower by 5 points, repeating every 0.3 seconds |
+
+The [Reverse TFT Feather buttons](https://learn.adafruit.com/esp32-s3-reverse-tft-feather/pinouts) use active-low D0 and active-high D1/D2. Release D0 before reset because it also selects the bootloader. A black picker keeps the output off even if brightness is raised. If no earlier nonzero brightness is stored, the fallback is 10%.
+
+The TFT shows WiFi and IO independently, mode, master brightness, speed, picker RGB and animated channel duties. SYNC means local changes await acknowledgment. An asterisk indicates a pending save. RAM indicates unavailable persistence for at least one setting.
+
+Button changes take effect locally. They publish to feather-brightness and feather-mode over the existing TLS connection. Rapid actions coalesce, with at least three seconds between control publications. Unacknowledged local values take precedence over incoming values for that field and retry after eight seconds. Other feeds continue to synchronize. Network connection attempts can temporarily delay handling of queued button events.
+
+NVM bytes 26–34 store a checked FKEY1 record with the previous nonzero brightness and pending values when space is blank or owned. Allow three seconds for saves. Local off is recorded immediately when possible.
+
 ## Installation
 
 1. Back up the board privately. Check the [pin assignments](hardware/README.md) and [driver notes](hardware/phase-1.md). This project uses D10 for power and D11–D13 for 20 kHz RGB PWM. The external driver and LED current limits have not been measured. Full brightness allows all channels to run near full duty. A momentary flash can occur during reset before CircuitPython takes control.
@@ -31,7 +47,7 @@ secrets = {
 }
 ```
 
-4. Copy [boot.py](firmware/phase2/boot.py) and then [code.py](firmware/phase2/code.py) to the root of CIRCUITPY. Reset to run the early boot guard. After the first connection attempt the application fades in over one second. It stores settings in the first 26 bytes of microcontroller NVM when available. Allow three seconds for changes to settle before powering down.
+4. Copy [boot.py](firmware/phase2/boot.py) and then [code.py](firmware/phase2/code.py) to the root of CIRCUITPY. Reset to run the early boot guard. After the first connection attempt the application fades in over one second. It stores settings in the first 35 bytes of microcontroller NVM when available. Allow three seconds for changes to settle before powering down.
 
 ## Development and credits
 

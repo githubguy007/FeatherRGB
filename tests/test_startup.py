@@ -33,7 +33,7 @@ class Startup(TestCase):
         gate = NS(value=None)
         gate.switch_to_output = lambda value: setattr(gate, "value", value)
         channels = {}
-        memory = bytearray(b"FRGB1" + bytes((255,0,0,0xA5 ^ 255)) + bytes(17))
+        memory = bytearray(b"FRGB1" + bytes((255,0,0,0xA5 ^ 255)) + bytes(26))
 
         def pwm(pin, frequency, duty_cycle):
             self.assertIs(gate.value, False)
@@ -51,7 +51,7 @@ class Startup(TestCase):
         def join(*args, **kwargs):
             self.assertFalse(gate.value)
             self.assertEqual([ch.duty_cycle for ch in channels.values()], [0,0,0])
-            self.assertEqual(group[0].text,"OFFLINE #FF0000 100%")
+            self.assertEqual(group[0].text,"WiFi OFF  IO OFF *")
             if mode == "offline":
                 raise OSError("no route")
             radio.ipv4_address = "192.0.2.2"
@@ -89,15 +89,18 @@ class Startup(TestCase):
             self.assertEqual(sorted(samples),samples)
             self.assertGreater(len(set(samples)),50)
             restored()
-            expected = {"online":"MQTT TLS", "offline":"WIFI RETRY", "no_config":"NO CONFIG"}
-            self.assertEqual(group[0].text,expected[mode]+" #FF0000 100%")
+            expected = dict(online="WiFi ON  IO ON", offline="WiFi OFF  IO OFF", no_config="WiFi OFF  IO OFF")
+            self.assertEqual(group[0].text,expected[mode]+" *")
+            self.assertEqual(group[-1].text,"Solid  100%  Spd 10  #FF0000")
             raise EndSimulation
 
         config = {} if mode == "no_config" else dict(ssid="fixture",password="dummy",
                                                      aio_username="demo",aio_key="fixture")
         modules = {
             "microcontroller":NS(nvm=memory), "time":NS(monotonic=lambda:clock[0],sleep=stop),
-            "board":NS(D10=10,D11=11,D12=12,D13=13,DISPLAY=NS(show=display)),
+            "keypad":NS(Keys=lambda *a,**kw:NS(events=NS(get=lambda:None))),
+            "supervisor":NS(ticks_ms=lambda:0),
+            "board":NS(D0=0,D1=1,D2=2,D10=10,D11=11,D12=12,D13=13,DISPLAY=NS(show=display)),
             "digitalio":NS(DigitalInOut=lambda pin:gate), "pwmio":NS(PWMOut=pwm),
             "displayio":NS(Group=list), "terminalio":NS(FONT=None),
             "adafruit_display_text":NS(label=NS(Label=lambda font,**kw:NS(**kw))),

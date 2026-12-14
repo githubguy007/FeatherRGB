@@ -1,10 +1,10 @@
-# FeatherRGB Phase 3, adapted from Rainbow Swirl for 3W LED w/ TFT Feather
+# FeatherRGB Phase 4, adapted from Rainbow Swirl for 3W LED w/ TFT Feather
 # SPDX-FileCopyrightText: 2023 Jeremy Behrle for fun
 # SPDX-FileCopyrightText: 2021 Hugo Dahl for Adafruit Industries
 # SPDX-FileCopyrightText: 2019 & 2022 Kattni Rembor for Adafruit Industries
 # SPDX-FileCopyrightText: 2021 Ladyada for Adafruit Industries
 # SPDX-License-Identifier: MIT
-"""FeatherRGB Phase 3. CircuitPython 8.0.5 and MiniMQTT 7.3.2."""
+"""FeatherRGB Phase 4. CircuitPython 8.0.5 and MiniMQTT 7.3.2."""
 # Claim the shared power gate before application imports on every reload.
 if __name__ == "__main__":
     import board
@@ -340,9 +340,143 @@ class Light:
         return True
 
 
+class ButtonMemory(ColorMemory):
+    # Retain the last nonzero level and unsent controls across offline restarts.
+    start, end = 26, 35
+    marker = b"FKEY1"
+    default = (10, 255, 255)
+    off = None
+
+    def encode(self, value):
+        resume, level, mode = value
+        return self.marker + bytes((resume, level, mode, resume ^ level ^ mode ^ 165))
+
+    def decode(self, old):
+        resume, level, mode = old[5:8]
+        if (1 <= resume <= 100 and (level <= 100 or level == 255)
+                and (mode < len(MODES) or mode == 255)):
+            return (resume, level, mode)
+        return self.default
+
+
+class Controls:
+    def __init__(self, light):
+        self.light = light
+        self.store = ButtonMemory(light.storage.memory)
+        self.resume, level, mode = self.store.saved
+        self.pending = {}
+        self.next_send = 0
+        self.retry = {}
+        if level != 255:
+            self.change("level", level)
+        if mode != 255:
+            self.change("mode", mode)
+        self.remember()
+
+    def remember(self):
+        if self.light.brightness:
+            self.resume = self.light.brightness
+        value = (self.resume, self.pending.get("level", 255), self.pending.get("mode", 255))
+        if value != self.store.pending:
+            now = time.monotonic()
+            self.store.schedule(value, now)
+            if value[1] == 0:
+                self.store.due = now
+                self.store.poll(now)
+
+    def change(self, field, value):
+        light = self.light
+        if field == "mode":
+            ok = light.effect(str(value))
+        else:
+            if light.brightness:
+                self.resume = light.brightness
+            ok = light.receive(str(value), dim=True)
+        if ok:
+            self.pending[field] = value
+            self.retry[field] = time.monotonic() + 0.35
+            self.remember()
+
+    def press(self, button, held):
+        light = self.light
+        level = light.brightness
+        if button == 0 and not held:
+            self.change("level", 0 if level else self.resume)
+        elif button == 2:
+            target = max(0, min(100, level + (-5 if held else 5)))
+            if target != level:
+                self.change("level", target)
+        else:
+            target = SOLID if button == 0 else (light.mode + (-1 if held else 1)) % len(MODES)
+            if target != light.mode:
+                self.change("mode", target)
+        print("FeatherRGB button", button, "hold" if held else "tap",
+              MODES[light.mode], light.brightness)
+
+    def accept(self, field, payload):
+        # Ignore older echoes until the broker returns the newest local value.
+        if field not in self.pending:
+            return True
+        if parse_level(payload) == self.pending[field]:
+            del self.pending[field]
+            self.remember()
+        return False
+
+    def flush(self, network, now):
+        if now < self.next_send:
+            return
+        for field in ("level", "mode"):
+            if field in self.pending and now >= self.retry[field]:
+                topic = network.level_topic if field == "level" else network.mode_topic
+                self.retry[field] = now + 8
+                self.next_send = now + 3
+                network.client.publish(topic, str(self.pending[field]))
+                return
+
+
+class Buttons:
+    def __init__(self, controls):
+        import keypad
+        import supervisor
+        self.clock = supervisor.ticks_ms
+        self.controls = controls
+        self.keys = (keypad.Keys((board.D0,), value_when_pressed=False, pull=True, interval=0.025),
+                     keypad.Keys((board.D1, board.D2), value_when_pressed=True, pull=True, interval=0.025))
+        self.down = [None]*3
+        self.fired = [False]*3
+
+    def poll(self):
+        for offset, keys in enumerate(self.keys):
+            event = keys.events.get()
+            while event is not None:
+                i = offset + event.key_number
+                if event.pressed:
+                    self.down[i] = event.timestamp
+                    self.fired[i] = False
+                elif self.down[i] is not None:
+                    duration = (event.timestamp - self.down[i]) % (1 << 29)
+                    if not self.fired[i] and duration >= 35:
+                        self.controls.press(i, duration >= 700)
+                    self.down[i] = None
+                event = keys.events.get()
+        now = self.clock()
+        for i, start in enumerate(self.down):
+            if start is None:
+                continue
+            elapsed = (now - start) % (1 << 29)
+            if elapsed >= 700 and not self.fired[i]:
+                self.controls.press(i, True)
+                self.fired[i] = True
+                self.down[i] = now
+            elif i == 2 and self.fired[i] and elapsed >= 300:
+                self.controls.press(i, True)
+                self.down[i] = now
+
+
 class Network:
     def __init__(self, light, radio, config, factory):
         self.light = light
+        self.controls = None
         self.radio = radio
         self.config = config
         self.factory = factory
@@ -367,7 +501,13 @@ class Network:
     def message(self, client, topic, payload):
         if topic in self.topics:
             self.received.add(topic)
+        if self.controls and topic in (self.level_topic, self.mode_topic):
+            field = "level" if topic == self.level_topic else "mode"
+            if not self.controls.accept(field, payload):
+                return
         if topic == self.level_topic and self.light.receive(payload, dim=True):
+            if self.controls:
+                self.controls.remember()
             print("FeatherRGB brightness", self.light.brightness, "PWM", self.light.output)
         elif topic == self.topic and self.light.receive(payload):
             print("FeatherRGB picker #%02X%02X%02X" % self.light.rgb)
@@ -411,10 +551,17 @@ class Network:
                     self.client.subscribe(topic)
                 print("FeatherRGB MQTT TLS subscribed")
                 for topic in self.topics:
+                    if self.controls and (
+                            (topic == self.level_topic and "level" in self.controls.pending) or
+                            (topic == self.mode_topic and "mode" in self.controls.pending)):
+                        self.received.add(topic)
+                        continue
                     self.client.publish(topic + "/get", "\0")
                 self.beat = time.monotonic() + 10
             self.client.loop(timeout=0.01)
             stamp = time.monotonic()
+            if self.controls:
+                self.controls.flush(self, stamp)
             if stamp >= self.beat:
                 self.client.publish(self.heartbeat, str(int(stamp)))
                 self.beat = stamp + 10
@@ -455,28 +602,38 @@ class Screen:
         group.append(self.header)
         self.rows = []
         for i, color in enumerate((0xFF4545, 0x40E580, 0x4396FF)):
-            y = 25 + i*35
-            bar = HorizontalProgressBar((8, y), (160, 24), bar_color=color,
+            y = 44 + i*30
+            bar = HorizontalProgressBar((8, y), (160, 20), bar_color=color,
                                         outline_color=color, fill_color=0)
-            text = label.Label(terminalio.FONT, text="0.0%", color=color, x=180, y=y+12)
+            text = label.Label(terminalio.FONT, text="0.0%", color=color, x=180, y=y+10)
             group.append(bar)
             group.append(text)
             self.rows.append((bar, text))
+        self.summary = label.Label(terminalio.FONT, text="", color=0xFFFFFF, x=8, y=28)
+        group.append(self.summary)
         display.show(group)
         self.last = None
 
-    def update(self, light, status):
+    def update(self, light, status, controls=None, wifi=False):
         if light.fault:
             status = "PWM FAULT"
         stores = (light.storage, light.dimmer, light.effects)
+        if controls:
+            stores += (controls.store,)
         flag = " RAM" if any(s.memory is None for s in stores) else (
             " *" if any(s.pending is not None for s in stores) else "")
-        mode = " %s%d" % (MODES[light.mode][0], light.speed) if light.mode else ""
-        state = (status, light.rgb, light.brightness, mode, flag)
+        mode = MODES[light.mode]
+        sync = " SYNC" if controls and controls.pending else ""
+        state = (status, light.rgb, light.brightness, mode, light.speed, wifi, flag, sync)
         if self.last != state:
             self.last = state
-            self.header.text = "%s #%02X%02X%02X %d%%%s%s" % (
-                (status,) + light.rgb + (light.brightness, mode, flag))
+            if light.fault:
+                self.header.text = "PWM FAULT"
+            else:
+                self.header.text = "WiFi %s  IO %s%s%s" % (
+                    "ON" if wifi else "OFF", "ON" if status == "MQTT TLS" else "OFF", sync, flag)
+            self.summary.text = "%s  %d%%  Spd %d  #%02X%02X%02X" % (
+                (mode, light.brightness, light.speed) + light.rgb)
             self.header.color = 0x40E580 if status == "MQTT TLS" else 0xFFD064
         elif self.last_output == light.output or time.monotonic() < self.next_frame:
             return
@@ -520,16 +677,22 @@ def run(gate):
         screen = Screen(board.DISPLAY)
         storage = ColorMemory(getattr(microcontroller, "nvm", None))
         light = Light(gate, channels, storage, startup=True)
-        screen.update(light, "OFFLINE")
+        controls = Controls(light)
+        buttons = Buttons(controls)
+        print("FeatherRGB buttons ready")
+        screen.update(light, "OFFLINE", controls)
         print("FeatherRGB local ready #%02X%02X%02X" % light.rgb, "brightness", light.brightness,
               "mode", MODES[light.mode], light.speed)
         try:
             network = network_for(light)
+            network.controls = controls
         except Exception as exc:
             network = None
             print("Local mode", type(exc).__name__)
         start_light(light, network)
         while True:
+            buttons.poll()
+            controls.store.poll(time.monotonic())
             storage.poll(time.monotonic())
             light.dimmer.poll(time.monotonic())
             light.effects.poll(time.monotonic())
@@ -537,7 +700,8 @@ def run(gate):
                 network.poll(time.monotonic())
             if light.mode or light.fade_start is not None:
                 light.tick(time.monotonic())
-            screen.update(light, network.status if network else "LOCAL ONLY")
+            screen.update(light, network.status if network else "LOCAL ONLY", controls,
+                          network is not None and network.radio.ipv4_address is not None)
             time.sleep(0.005 if light.mode or light.fade_start is not None else 0.05)
     finally:
         gate.value = False

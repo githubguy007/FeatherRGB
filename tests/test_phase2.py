@@ -343,6 +343,86 @@ class TestPhase2(TestCase):
         light.effect("Solid")
         self.assertEqual(light.output,(0,0,65280))
 
+    def test_controls(self):
+        c = app.Controls(self.light)
+        self.light.receive("43",dim=True)
+        c.press(0,False)
+        self.assertEqual(self.light.brightness,0)
+        c.press(0,False)
+        self.assertEqual(self.light.brightness,43)
+        c.press(2,False)
+        self.assertEqual(self.light.brightness,48)
+        c.press(2,True)
+        self.assertEqual(self.light.brightness,43)
+        c.press(1,True)
+        self.assertEqual(self.light.mode,4)
+        c.press(1,False)
+        self.assertEqual(self.light.mode,0)
+        c.press(1,False)
+        c.press(0,True)
+        self.assertEqual(self.light.mode,0)
+
+    def test_button_times(self):
+        events = [[],[]]
+        def keys(pins,value_when_pressed,pull,interval):
+            self.assertTrue(pull)
+            self.assertEqual(value_when_pressed,pins==(1,2))
+            q = events[int(value_when_pressed)]
+            return NS(events=NS(get=lambda:q.pop(0) if q else None))
+        c = Mock()
+        with patch.object(app,"board",NS(D0=0,D1=1,D2=2),create=True), patch.dict(
+                sys.modules,{"keypad":NS(Keys=keys),"supervisor":NS(ticks_ms=lambda:self.now)}):
+            b = app.Buttons(c)
+        def event(i,t,pressed):
+            events[int(i>0)].append(NS(key_number=max(0,i-1),timestamp=t,pressed=pressed))
+        event(0,(1<<29)-60,True)
+        event(0,40,False)
+        event(1,100,True)
+        event(1,900,False)
+        event(2,1000,True)
+        self.now = 1700
+        b.poll()
+        self.now = 2001
+        b.poll()
+        event(2,2100,False)
+        event(0,2200,True)
+        event(0,2220,False)
+        b.poll()
+        self.assertEqual([x.args for x in c.press.call_args_list],
+                         [(0,False),(1,True),(2,True),(2,True)])
+
+    def test_offline_sync(self):
+        c = self.net.controls = app.Controls(self.light)
+        c.press(1,False)
+        c.press(1,False)
+        self.poll(1)
+        client = self.net.client
+        topic = self.net.mode_topic
+        self.assertNotIn((topic+"/get","\0"),client.messages)
+        self.assertIn((topic,"2"),client.messages)
+        self.net.message(client,topic,"1")
+        self.assertEqual(self.light.mode,2)
+        self.net.message(client,topic,"2")
+        self.assertFalse(c.pending)
+        self.net.message(client,topic,"3")
+        self.assertEqual(self.light.mode,3)
+        self.poll(10)
+        self.assertNotIn((topic,"3"),client.messages)
+
+    def test_offline_restart(self):
+        mem = bytearray(35)
+        light = app.Light(self.gate,self.pwm,app.ColorMemory(mem))
+        c = app.Controls(light)
+        light.receive("32",dim=True)
+        c.press(0,False)
+        light = app.Light(self.gate,self.pwm,app.ColorMemory(mem))
+        c = app.Controls(light)
+        self.assertEqual(c.pending,{"level":0})
+        c.press(0,False)
+        self.assertEqual(light.brightness,32)
+        foreign = bytearray(26)+bytearray(b"unrelated")
+        self.assertIsNone(app.ButtonMemory(foreign).memory)
+
     def test_tls_only(self):
         factory = Mock(side_effect=OSError("TLS failed"))
         ctx = object()
