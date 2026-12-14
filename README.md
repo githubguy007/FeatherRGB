@@ -2,6 +2,14 @@
 
 A CircuitPython lighting controller by Jeremy Behrle for the Adafruit ESP32-S3 Reverse TFT Feather and an external RGB LED. The TFT shows the connection, saved picker color, brightness and commanded channel levels. The controller uses MQTT over TLS, remembers settings locally and requests current values from Adafruit IO after reconnecting.
 
+## Build guide
+
+1. [Identify the parts and wire the LED](hardware/README.md). Check the driver, polarity and cooling before applying power.
+2. [Create the dashboard](#dashboard) and [install the firmware](#installation). The active files are in `firmware/phase2/`, including the Phase 5 phone interface.
+3. [Check the first startup and troubleshoot](docs/commissioning.md), then try the [buttons](#physical-controls) and [local phone controls](#local-phone-controls).
+
+The [original application notes](docs/application.md) and [early hardware review](hardware/phase-1.md) document the 2023 baseline and subsequent inspection.
+
 ## Dashboard
 
 Create private feeds with these keys in your own Adafruit IO account.
