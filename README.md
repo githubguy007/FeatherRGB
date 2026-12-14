@@ -32,6 +32,14 @@ Button changes take effect locally. They publish to feather-brightness and feath
 
 NVM bytes 26–34 store a checked FKEY1 record with the previous nonzero brightness and pending values when space is blank or owned. Allow three seconds for saves. Local off is recorded immediately when possible.
 
+## Local phone controls
+
+Phone access starts off. On trusted Wi-Fi, hold D1 and D2 together for 1.5 seconds. The TFT shows the IP address at 2× or 3× scale, port 8080 and a six-digit PIN at 4× scale. From a phone on the same network, open `http://<address>:8080/` using the displayed address. Enter the PIN to return the TFT to the lighting dashboard with a PHONE indicator.
+
+The page controls power, mode, brightness, speed and color. Use Refresh settings to see changes made elsewhere. Local commands work without an Adafruit IO connection. Network retries can briefly delay responses. Pending color and speed changes remain queued in RAM until confirmed or restarted.
+
+**Use only on trusted networks.** HTTP sends the temporary PIN and commands unencrypted. Keep port 8080 off the public internet. Hold D1 and D2 again to stop the service. It also closes after ten minutes without authenticated requests, five failed PIN attempts, an IP change or a restart. Reopen it to generate a new PIN.
+
 ## Installation
 
 1. Back up the board privately. Check the [pin assignments](hardware/README.md) and [driver notes](hardware/phase-1.md). This project uses D10 for power and D11–D13 for 20 kHz RGB PWM. The external driver and LED current limits have not been measured. Full brightness allows all channels to run near full duty. A momentary flash can occur during reset before CircuitPython takes control.
@@ -47,7 +55,7 @@ secrets = {
 }
 ```
 
-4. Copy [boot.py](firmware/phase2/boot.py) and then [code.py](firmware/phase2/code.py) to the root of CIRCUITPY. Reset to run the early boot guard. After the first connection attempt the application fades in over one second. It stores settings in the first 35 bytes of microcontroller NVM when available. Allow three seconds for changes to settle before powering down.
+4. Copy [boot.py](firmware/phase2/boot.py) and [phone.py](firmware/phase2/phone.py), then [code.py](firmware/phase2/code.py) to the root of CIRCUITPY. Reset to run the early boot guard. After the first connection attempt the application fades in over one second. It stores settings in the first 35 bytes of microcontroller NVM when available. Allow three seconds for changes to settle before powering down.
 
 ## Development and credits
 
