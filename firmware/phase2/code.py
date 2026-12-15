@@ -127,8 +127,8 @@ class BrightnessMemory(ColorMemory):
         return old[6] if old[6] <= 100 else 0
 
 
-MODES = ("Solid", "Breathe", "Candle", "Fireplace", "Aurora")
-SOLID, BREATHE, CANDLE, FIREPLACE, AURORA = range(len(MODES))
+MODES = ("Solid", "Breathe", "Candle", "Fireplace", "Aurora", "Welding")
+SOLID, BREATHE, CANDLE, FIREPLACE, AURORA, WELDING = range(len(MODES))
 
 
 class EffectMemory(ColorMemory):
@@ -203,7 +203,46 @@ class Aurora:
         return tuple(int(256 * gain * (a + (b-a)*mix)) for a, b in zip(start, end))
 
 
+class Welding:
+    """One repair at a time, with nonblocking, speed-scaled cues."""
+    def __init__(self):
+        self.cues = self.sequence()
+        self.remaining, self.color = next(self.cues)
+
+    def sequence(self):
+        rand = random.random
+        while True:
+            yield 3 + 5*rand(), (1100, 230, 12)
+            for _ in range(2):
+                yield 0.055 + 0.04*rand(), (24000, 33000, 43000)
+                yield 0.13 + 0.27*rand(), BLACK
+            yield 0.065, (50000, 54000, 58000)
+            arc = 1 + 2*rand()
+            while arc > 0:
+                length = min(arc, 0.035 + 0.08*rand())
+                blue = int(26000 + 26000*rand())
+                yield length, (int(blue*(0.20 + 0.38*rand())), int(blue*0.68), blue)
+                arc -= length
+            for _ in range(2 + int(3*rand())):
+                yield 0.04 + 0.04*rand(), (45000, int(8000 + 14000*rand()), 120)
+                yield 0.06 + 0.12*rand(), (9000, 560, 0)
+            for step in range(60, 0, -1):
+                heat = step / 60
+                yield 0.03, (int(17000*heat*heat), int(2600*heat**4), 0)
+            yield 0.5 + 1.5*rand() + (8 if rand() < 0.15 else 0), BLACK
+
+    def sample(self, dt):
+        # Skip missed cues after network stalls without replaying a burst.
+        self.remaining -= min(dt, 3.0)
+        while self.remaining <= 0:
+            duration, self.color = next(self.cues)
+            self.remaining += duration
+        return self.color
+
+
 def animation(mode):
+    if mode == WELDING:
+        return Welding()
     if mode == AURORA:
         return Aurora()
     if mode in (CANDLE, FIREPLACE):
@@ -289,7 +328,8 @@ class Light:
             value = parse_level(name)
             if value is None:
                 value = {"solid": SOLID, "off": SOLID, "on": BREATHE, "breathe": BREATHE,
-                         "candle": CANDLE, "fireplace": FIREPLACE, "aurora": AURORA}.get(name)
+                         "candle": CANDLE, "fireplace": FIREPLACE, "aurora": AURORA,
+                         "welding": WELDING}.get(name)
             if value is None or value >= len(MODES):
                 return False
         if value == (self.speed if speed else self.mode):

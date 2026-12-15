@@ -58,6 +58,13 @@ class PhoneTest(TestCase):
             self.assertIn("PHONE",screen.header.text)
             self.assertIsNone(screen.pairing)
 
+    def test_phone_modes_match_firmware(self):
+        import re
+        options = re.findall(r"<option>([^<]+)</option>", phone.PAGE.decode())
+        self.assertEqual(options, list(app.MODES))
+        self.assertEqual(self.server.handle(self.header, "mode=5")[0], 200)
+        self.assertEqual(self.light.mode, app.WELDING)
+
     def test_actions(self):
         for cmd in ["color=#1234ab","level=22","mode=4","speed=6"]:
             self.assertEqual(self.server.handle(self.header,cmd)[0],200)

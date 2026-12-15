@@ -21,7 +21,7 @@ output{float:right}#msg{min-height:28px;color:#ffd184}p{line-height:1.45}
 <button>Connect</button></form>
 <section id=panel hidden><button id=power>Toggle power</button>
 <label for=mode>Mode</label><select id=mode><option>Solid</option><option>Breathe</option>
-<option>Candle</option><option>Fireplace</option><option>Aurora</option></select>
+<option>Candle</option><option>Fireplace</option><option>Aurora</option><option>Welding</option></select>
 <label for=level>Brightness <output id=lv></output></label><input type=range id=level min=0 max=100>
 <label for=speed>Speed <output id=sv></output></label><input type=range id=speed min=3 max=30>
 <label for=color>Picker color</label><input id=color type=color>

@@ -30,7 +30,7 @@ The bars show PWM commands. They cannot measure current, temperature or light ou
 | WiFi OFF | Check the local secrets dictionary and network availability. The controller retries automatically |
 | WiFi ON, IO OFF | Check Adafruit IO credentials, broker access on TLS port 8883 and the USB serial retry messages |
 | IO ON but no response | Confirm exact [feed keys](../README.md#dashboard). Check the uptime feed for updates about every ten seconds |
-| Bars at zero | Check brightness and the picker. Black disables all five modes |
+| Bars at zero | Check brightness and the picker. Black disables every mode |
 | Bars moving but no light | Disconnect power and inspect headers, switched +, channel continuity and LED compatibility. See [wiring](../hardware/README.md#wiring) |
 | Phone page unavailable | Reopen pairing and use the displayed IP with HTTP and port 8080. Confirm both devices are on a trusted network allowing peer traffic. Use Refresh settings after external changes |
 | RAM or PWM FAULT | RAM means at least one setting cannot persist. A PWM fault latches power off. Inspect the hardware and serial error before restarting |

@@ -278,7 +278,37 @@ class TestPhase2(TestCase):
                 self.light.receive("#000000")
                 self.assertFalse(self.gate.value)
                 self.light.effect("0")
-        self.assertFalse(self.light.effect("5"))
+        self.assertFalse(self.light.effect("6"))
+
+    def test_welding(self):
+        light = self.light
+        light.receive("#112233")
+        light.receive("10",dim=True)
+        self.net.message(None,self.net.mode_topic,"5")
+        self.assertEqual(light.mode,app.WELDING)
+        self.assertTrue(light.effect("Welding"))
+        self.assertTrue(app.Controls(light).web("mode","5"))
+        frames = []
+        for i in range(3000):
+            self.now = i / 100
+            light.tick(self.now)
+            self.assertTrue(all(0 <= v <= 6528 for v in light.output))
+            frames.append(light.output)
+        self.assertEqual(len(set(frames[:300])),1)
+        self.assertIn(app.BLACK,frames)
+        self.assertTrue(any(b > g > r and b > 2000 for r,g,b in frames))
+        self.assertTrue(any(r > 4000 and b < 20 for r,g,b in frames))
+        self.assertTrue(any(200 < r < 1500 and b == 0 for r,g,b in frames))
+        light.receive("0",dim=True)
+        self.assertFalse(self.gate.value)
+        light.receive("10",dim=True)
+        light.receive("#000000")
+        self.assertFalse(self.gate.value)
+        memory = bytearray(26)
+        store = app.EffectMemory(memory)
+        store.schedule((app.WELDING,10),0)
+        store.poll(4)
+        self.assertEqual(app.EffectMemory(memory).saved,(5,10))
 
     def test_aurora(self):
         light = self.light
@@ -355,7 +385,7 @@ class TestPhase2(TestCase):
         c.press(2,True)
         self.assertEqual(self.light.brightness,43)
         c.press(1,True)
-        self.assertEqual(self.light.mode,4)
+        self.assertEqual(self.light.mode,app.WELDING)
         c.press(1,False)
         self.assertEqual(self.light.mode,0)
         c.press(1,False)

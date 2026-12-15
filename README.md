@@ -18,11 +18,17 @@ Create private feeds with these keys in your own Adafruit IO account.
 | --- | --- | --- |
 | `neopixel` | Color picker | `#RRGGBB` |
 | `feather-brightness` | Slider | 0–100, step 1 |
-| `feather-mode` | Slider | 0 Solid, 1 Breathe, 2 Candle, 3 Fireplace, 4 Aurora |
+| `feather-mode` | Slider | 0 Solid, 1 Breathe, 2 Candle, 3 Fireplace, 4 Aurora, 5 Welding |
 | `feather-speed` | Slider | 3–30, step 1 |
 | `random` | Chart or text | Device uptime in seconds, published about every 10 seconds |
 
 Set brightness to zero for initial setup. Black also switches off the output in every mode. Solid and Breathe use the picker color. Candle and Fireplace have warm palettes. Aurora blends blue, turquoise, emerald and violet. At speed 10, Aurora cycles through its palette in 36 seconds. Breathe uses cycles per minute.
+
+### Welding
+
+**This effect includes rapid flashes.** Start at low brightness. At speed 10, a dim amber work light glows for 3–8 seconds. Two quick strikes lead into 1–3 seconds of blue-white flicker. Orange sparks fade to red, then the light goes dark for a variable pause. Speed 5 doubles these times.
+
+To upgrade, back up the board, copy the updated `phone.py` and then `code.py` from [firmware/phase2](firmware/phase2), and refresh the phone page. Set the Adafruit IO `feather-mode` slider to **0–5** with step **1**. Select **5 Welding** on the dashboard, choose **Welding** on the phone, or tap D1 once from Aurora.
 
 ## Physical controls
 
